@@ -77,6 +77,8 @@ void col(float r, float g, float b, float a = 1.0f) {
     gCg = g;
     gCb = b;
     gCa = a;
+    const GLfloat mat[4] = {r, g, b, a};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, mat);
 }
 
 void begin(GLenum mode) {
@@ -314,8 +316,8 @@ int main(int argc, char* argv[]) {
 
     glEnable(GL_LIGHTING);
     glEnable(GL_LIGHT0);
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    const GLfloat noSpecular[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, noSpecular);
     GLfloat lightDir[4] = {0.25f, 1.0f, 0.35f, 0.0f};
     glLightfv(GL_LIGHT0, GL_POSITION, lightDir);
     GLfloat ambient[4] = {0.34f, 0.36f, 0.52f, 1.0f};
@@ -472,7 +474,7 @@ int main(int argc, char* argv[]) {
                 s.z += speed * dt;
                 s.phase += dt * 3.0f;
             }
-            for (const StarItem& s : stars) {
+            for (StarItem& s : stars) {
                 if (!s.alive) continue;
                 const float dx = birdX - s.x;
                 const float dy = birdY - (s.y + std::sin(s.phase) * 0.35f);
