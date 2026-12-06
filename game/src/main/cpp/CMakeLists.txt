@@ -15,4 +15,4 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL2)
 
 add_library(main SHARED main.cpp)
-target_link_libraries(main PRIVATE SDL2::SDL2-static)
+target_link_libraries(main PRIVATE SDL2::SDL2-static GLESv1_CM)
