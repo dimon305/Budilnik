@@ -19,6 +19,7 @@ constexpr float kMaxSpeed = 62.0f;
 constexpr float kBirdY = 2.6f;
 constexpr float kCamY = 5.4f;
 constexpr float kCamZ = 10.5f;
+constexpr double kPi = 3.14159265358979;
 
 struct Vec3 {
     float x = 0.0f;
@@ -50,6 +51,13 @@ struct StarItem {
     bool alive = false;
 };
 
+struct TrafficCar {
+    float x = 0.0f;
+    float z = 0.0f;
+    float cs = 0.0f;
+    bool alive = false;
+};
+
 struct Trail {
     Vec3 pos;
     float age = 0.0f;
@@ -62,6 +70,9 @@ struct Particle {
     float life = 0.0f;
     float maxLife = 1.0f;
     float size = 0.2f;
+    float r = 1.0f;
+    float g = 0.9f;
+    float b = 0.4f;
     bool alive = false;
 };
 
@@ -72,13 +83,17 @@ float gCg = 1.0f;
 float gCb = 1.0f;
 float gCa = 1.0f;
 
+void mat4set(float r, float g, float b, float a) {
+    const GLfloat m[4] = {r, g, b, a};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, m);
+}
+
 void col(float r, float g, float b, float a = 1.0f) {
     gCr = r;
     gCg = g;
     gCb = b;
     gCa = a;
-    const GLfloat mat[4] = {r, g, b, a};
-    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, mat);
+    mat4set(r, g, b, a);
 }
 
 void begin(GLenum mode) {
@@ -110,17 +125,21 @@ void v2(float x, float y) {
     v3(x, y, 0.0f);
 }
 
+float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+double clampDouble(double v, double lo, double hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
 float rnd01(unsigned& s) {
     s = s * 1664525u + 1013904223u;
     return static_cast<float>(s >> 8) / 16777216.0f;
 }
 
-float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
 void frustum(float fovYdeg, float aspect, float zNear, float zFar) {
-    const float top = zNear * std::tan(fovYdeg * 3.14159265f / 360.0f);
+    const float top = zNear * std::tan(fovYdeg * static_cast<float>(kPi) / 360.0f);
     glFrustumf(-top * aspect, top * aspect, -top, top, zNear, zFar);
 }
 
@@ -185,7 +204,7 @@ void starMesh(float cx, float cy, float cz, float radius, float r, float g, floa
     col(r, g, b, a);
     begin(GL_TRIANGLES);
     for (int i = 0; i < 10; ++i) {
-        const float a0 = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+        const float a0 = -1.5707964f + static_cast<float>(i) * 0.6283185f;
         const float a1 = a0 + 0.6283185f;
         const float r0 = (i % 2 == 0) ? radius : radius * 0.45f;
         const float r1 = (i % 2 == 0) ? radius * 0.45f : radius;
@@ -202,10 +221,13 @@ const std::unordered_map<char, const char*>& font3x5() {
         {'3', "111001111001111"}, {'4', "101101111001001"}, {'5', "111100111001111"},
         {'6', "111100111101111"}, {'7', "111001001010010"}, {'8', "111101111101111"},
         {'9', "111101111001111"}, {'A', "010101111101101"}, {'B', "110101110101110"},
-        {'E', "111100110100111"}, {'G', "011100101101011"}, {'M', "101111111101101"},
+        {'C', "011100100100011"}, {'E', "111100110100111"}, {'F', "111100110100100"},
+        {'G', "011100101101011"}, {'H', "101101111101101"}, {'I', "111010010010111"},
+        {'L', "100100100100111"}, {'M', "101111111101101"}, {'N', "101111111101101"},
         {'O', "010101101101010"}, {'P', "111101111100100"}, {'R', "110101110101101"},
-        {'S', "011100010001110"}, {'T', "111010010010010"}, {'V', "101101101101010"},
-        {' ', "000000000000000"},
+        {'S', "011100010001110"}, {'T', "111010010010010"}, {'U', "101101101101111"},
+        {'V', "101101101101010"}, {'W', "101101111111101"}, {'X', "101101010101101"},
+        {'Y', "101101010010010"}, {' ', "000000000000000"},
     };
     return font;
 }
@@ -268,13 +290,162 @@ void saveBest(float best) {
     }
 }
 
+// ---------- Audio ----------
+
+constexpr int kMaxVoices = 56;
+constexpr int kWaveSine = 0;
+constexpr int kWaveNoise = 1;
+constexpr int kWavePad = 2;
+
+struct Voice {
+    bool active = false;
+    double age = 0.0;
+    double dur = 1.0;
+    double freq = 440.0;
+    double phase = 0.0;
+    float gain = 0.1f;
+    int wave = kWaveSine;
+};
+
+Voice gVoices[kMaxVoices];
+SDL_AudioDeviceID gAudioDev = 0;
+volatile float gEngineTarget = 0.0f;
+float gEngineGain = 0.0f;
+double gBrown = 0.0;
+double gEnginePhase = 0.0;
+double gMusicClock = 0.0;
+int gMusicStep = -1;
+unsigned int gAudioSeed = 20261206;
+
+float audioNoise() {
+    gAudioSeed = gAudioSeed * 1664525u + 1013904223u;
+    return static_cast<float>(gAudioSeed >> 9) / 8388608.0f - 1.0f;
+}
+
+void audioNote(double freq, double dur, float gain, int wave) {
+    for (Voice& v : gVoices) {
+        if (v.active) continue;
+        v.active = true;
+        v.age = 0.0;
+        v.dur = dur;
+        v.freq = freq;
+        v.phase = 0.0;
+        v.gain = gain;
+        v.wave = wave;
+        return;
+    }
+}
+
+void musicStep(int step) {
+    static const int pattern[16] = {0, 3, 7, 10, 12, 10, 7, 3, 0, 3, 7, 10, 14, 12, 10, 7};
+    const int semi = pattern[step % 16];
+    const double freq = 220.0 * std::pow(2.0, semi / 12.0);
+    audioNote(freq, 0.26, 0.13, kWaveSine);
+    if (step % 8 == 0) {
+        audioNote(55.0, 0.5, 0.2, kWaveSine);
+    }
+    if (step % 64 == 0) {
+        static const int roots[4] = {0, -4, 3, -2};
+        const int root = roots[(step / 64) % 4];
+        const double base = 110.0 * std::pow(2.0, root / 12.0);
+        audioNote(base, 3.4, 0.04, kWavePad);
+        audioNote(base * 1.5, 3.4, 0.03, kWavePad);
+        audioNote(base * 2.0 * 1.003, 3.4, 0.03, kWavePad);
+    }
+}
+
+void audioCallback(void* userdata, Uint8* stream, int len) {
+    (void)userdata;
+    float* out = reinterpret_cast<float*>(stream);
+    const int frames = len / static_cast<int>(sizeof(float));
+    const double dt = 1.0 / 44100.0;
+    for (int i = 0; i < frames; ++i) {
+        gMusicClock += dt;
+        const int step = static_cast<int>(gMusicClock / 0.28);
+        if (step != gMusicStep) {
+            gMusicStep = step;
+            musicStep(step);
+        }
+        float sample = 0.0f;
+        for (Voice& v : gVoices) {
+            if (!v.active) continue;
+            v.age += dt;
+            if (v.age >= v.dur) {
+                v.active = false;
+                continue;
+            }
+            v.phase += v.freq * dt;
+            const double t = v.age / v.dur;
+            const float env = static_cast<float>((1.0 - t) * (1.0 - t));
+            float s = 0.0f;
+            if (v.wave == kWaveSine) {
+                s = std::sin(2.0 * kPi * v.phase) * env * v.gain;
+            } else if (v.wave == kWaveNoise) {
+                s = audioNoise() * env * v.gain;
+            } else {
+                s = (std::sin(2.0 * kPi * v.phase) * 0.6 +
+                     std::sin(2.0 * kPi * v.phase * 1.005) * 0.4) *
+                    env * v.gain;
+            }
+            sample += s;
+        }
+        gEngineGain += (gEngineTarget - gEngineGain) * 0.02f;
+        gBrown += audioNoise() * 0.05;
+        gBrown *= 0.985;
+        gBrown = clampDouble(gBrown, -0.4, 0.4);
+        gEnginePhase += 55.0 * dt;
+        sample += static_cast<float>(gBrown) * gEngineGain * 2.2f;
+        sample += std::sin(2.0 * kPi * gEnginePhase) * gEngineGain * 0.35f;
+        out[i] = sample * 0.6f;
+    }
+}
+
+bool initAudio() {
+    SDL_AudioSpec want{};
+    want.freq = 44100;
+    want.format = AUDIO_F32SYS;
+    want.channels = 1;
+    want.samples = 512;
+    want.callback = audioCallback;
+    SDL_AudioSpec have{};
+    gAudioDev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+    if (gAudioDev == 0) return false;
+    SDL_PauseAudioDevice(gAudioDev, 0);
+    return true;
+}
+
+void playSfx(double freq, double dur, float gain, int wave) {
+    if (gAudioDev == 0) return;
+    SDL_LockAudioDevice(gAudioDev);
+    audioNote(freq, dur, gain, wave);
+    SDL_UnlockAudioDevice(gAudioDev);
+}
+
+void sfxStar(int combo) {
+    const double base = 660.0 * std::pow(2.0, std::min(combo, 6) / 12.0);
+    playSfx(base, 0.14, 0.22, kWaveSine);
+    playSfx(base * 1.5, 0.2, 0.16, kWaveSine);
+}
+
+void sfxCrash() {
+    playSfx(0.0, 0.5, 0.5, kWaveNoise);
+    playSfx(58.0, 0.7, 0.32, kWaveSine);
+}
+
+void sfxStart() {
+    playSfx(440.0, 0.12, 0.2, kWaveSine);
+    playSfx(660.0, 0.16, 0.2, kWaveSine);
+}
+
+// ---------- /Audio ----------
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         return 1;
     }
     srand(static_cast<unsigned>(SDL_GetTicks()));
@@ -300,6 +471,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1);
+    initAudio();
 
     int drawableW = 1280;
     int drawableH = 720;
@@ -353,10 +525,15 @@ int main(int argc, char* argv[]) {
 
     std::vector<Pylon> pylons;
     std::vector<StarItem> stars;
-    std::vector<Particle> particles(90);
+    std::vector<TrafficCar> cars;
+    std::vector<Particle> particles(120);
     std::vector<Trail> trails(80);
     int trailIdx = 0;
     float trailTimer = 0.0f;
+    float exhaustTimer = 0.0f;
+
+    enum class State { Menu, Play, Crash };
+    State state = State::Menu;
 
     float birdX = 0.0f;
     float birdY = kBirdY;
@@ -366,12 +543,17 @@ int main(int argc, char* argv[]) {
     float distance = 0.0f;
     float scroll = 0.0f;
     int starsCollected = 0;
+    int combo = 0;
+    float comboTimer = 0.0f;
+    int score = 0;
     float best = loadBest();
     float starTimer = 1.0f;
     float pylonTimer = 2.5f;
+    float carTimer = 1.5f;
     float crashTimer = 0.0f;
+    float shake = 0.0f;
+    float menuT = 0.0f;
     float flap = 0.0f;
-    bool crashed = false;
     bool running = true;
     Uint32 lastTicks = SDL_GetTicks();
 
@@ -383,13 +565,37 @@ int main(int argc, char* argv[]) {
         speed = kBaseSpeed;
         distance = 0.0f;
         starsCollected = 0;
+        combo = 0;
+        comboTimer = 0.0f;
+        score = 0;
         starTimer = 1.0f;
         pylonTimer = 2.5f;
+        carTimer = 1.5f;
         crashTimer = 0.0f;
-        crashed = false;
+        shake = 0.0f;
         pylons.clear();
         stars.clear();
+        cars.clear();
         for (Particle& p : particles) p.alive = false;
+    };
+
+    auto spawnBurst = [&](float x, float y, float z, int n, float rr, float gg, float bb) {
+        for (int k = 0; k < n; ++k) {
+            for (Particle& p : particles) {
+                if (p.alive) continue;
+                p.pos = {x, y, z};
+                p.vel = {(rand() % 100 - 50) / 28.0f, (rand() % 100 - 20) / 28.0f,
+                         (rand() % 100) / 28.0f};
+                p.life = 0.7f;
+                p.maxLife = 0.7f;
+                p.size = 0.12f + static_cast<float>(rand() % 10) / 100.0f;
+                p.r = rr;
+                p.g = gg;
+                p.b = bb;
+                p.alive = true;
+                break;
+            }
+        }
     };
 
     while (running) {
@@ -405,8 +611,14 @@ int main(int argc, char* argv[]) {
                     running = false;
                     break;
                 case SDL_FINGERDOWN: {
-                    if (crashed && crashTimer <= 0.0f) {
+                    if (state == State::Menu) {
+                        state = State::Play;
                         resetGame();
+                        sfxStart();
+                        break;
+                    }
+                    if (state == State::Crash && crashTimer <= 0.0f) {
+                        state = State::Menu;
                         break;
                     }
                     const float nx = event.tfinger.x * 2.0f - 1.0f;
@@ -427,21 +639,33 @@ int main(int argc, char* argv[]) {
                     if (event.key.keysym.sym == SDLK_RIGHT) targetX += 3.0f;
                     if (event.key.keysym.sym == SDLK_UP) targetY += 1.0f;
                     if (event.key.keysym.sym == SDLK_DOWN) targetY -= 1.0f;
+                    if (event.key.keysym.sym == SDLK_RETURN) {
+                        if (state == State::Menu) {
+                            state = State::Play;
+                            resetGame();
+                            sfxStart();
+                        }
+                    }
                     break;
                 default:
                     break;
             }
         }
 
-        if (crashed) {
+        if (state == State::Crash) {
             crashTimer -= dt;
             speed = std::max(0.0f, speed - 40.0f * dt);
-        } else {
-            speed = kBaseSpeed + distance / 45.0f;
+            if (crashTimer > 0.6f) shake = (crashTimer - 0.6f) * 1.2f;
+        } else if (state == State::Play) {
+            speed = kBaseSpeed + distance / 50.0f;
             if (speed > kMaxSpeed) speed = kMaxSpeed;
             distance += speed * dt;
             scroll += speed * dt;
             flap += dt * 9.0f;
+            if (comboTimer > 0.0f) {
+                comboTimer -= dt;
+                if (comboTimer <= 0.0f) combo = 0;
+            }
 
             birdX += (targetX - birdX) * (6.0f * dt);
             birdY += (targetY - birdY) * (5.0f * dt);
@@ -470,6 +694,17 @@ int main(int argc, char* argv[]) {
                 pylons.push_back(p);
             }
 
+            carTimer -= dt;
+            if (carTimer <= 0.0f) {
+                carTimer = 1.8f + static_cast<float>(rand() % 20) / 10.0f;
+                TrafficCar c;
+                c.x = static_cast<float>(rand() % 17 - 8);
+                c.z = kFarZ;
+                c.cs = 0.45f;
+                c.alive = true;
+                cars.push_back(c);
+            }
+
             for (StarItem& s : stars) {
                 s.z += speed * dt;
                 s.phase += dt * 3.0f;
@@ -481,20 +716,12 @@ int main(int argc, char* argv[]) {
                 const float dz = -s.z;
                 if (dx * dx + dy * dy + dz * dz < 3.2f) {
                     starsCollected += 1;
+                    combo = std::min(combo + 1, 5);
+                    comboTimer = 2.5f;
+                    score += 25 * combo;
                     s.alive = false;
-                    for (int k = 0; k < 14; ++k) {
-                        for (Particle& p : particles) {
-                            if (p.alive) continue;
-                            p.pos = {s.x, s.y + std::sin(s.phase) * 0.35f, s.z};
-                            p.vel = {(rand() % 100 - 50) / 30.0f, (rand() % 100 - 20) / 30.0f,
-                                     (rand() % 100) / 30.0f};
-                            p.life = 0.7f;
-                            p.maxLife = 0.7f;
-                            p.size = 0.14f + static_cast<float>(rand() % 10) / 100.0f;
-                            p.alive = true;
-                            break;
-                        }
-                    }
+                    sfxStar(combo);
+                    spawnBurst(s.x, s.y + std::sin(s.phase) * 0.35f, s.z, 14, 1.0f, 0.9f, 0.4f);
                 }
             }
 
@@ -502,14 +729,38 @@ int main(int argc, char* argv[]) {
                 p.z += speed * dt;
                 if (p.alive && std::fabs(birdX - p.x) < 1.6f && std::fabs(birdY - 1.5f) < 2.2f &&
                     std::fabs(p.z) < 1.4f) {
-                    crashed = true;
+                    state = State::Crash;
                     crashTimer = 1.0f;
-                    if (distance > best) {
-                        best = distance;
+                    shake = 0.4f;
+                    sfxCrash();
+                    if (static_cast<float>(score) > best) {
+                        best = static_cast<float>(score);
                         saveBest(best);
                     }
                 }
             }
+
+            for (TrafficCar& c : cars) {
+                c.z += speed * (1.0f - c.cs) * dt;
+                if (c.alive && birdY < 2.0f && std::fabs(birdX - c.x) < 1.5f &&
+                    std::fabs(c.z) < 2.0f) {
+                    state = State::Crash;
+                    crashTimer = 1.0f;
+                    shake = 0.4f;
+                    sfxCrash();
+                    if (static_cast<float>(score) > best) {
+                        best = static_cast<float>(score);
+                        saveBest(best);
+                    }
+                }
+            }
+        } else {
+            menuT += dt;
+            flap += dt * 5.0f;
+            speed = 10.0f;
+            scroll += speed * dt;
+            birdX += (std::sin(menuT * 0.7f) * 3.0f - birdX) * dt;
+            birdY += (kBirdY + std::sin(menuT * 1.1f) * 0.6f - birdY) * dt;
         }
 
         stars.erase(std::remove_if(stars.begin(), stars.end(),
@@ -522,6 +773,11 @@ int main(int argc, char* argv[]) {
                                         return !p.alive || p.z > kNearZ;
                                     }),
                      pylons.end());
+        cars.erase(std::remove_if(cars.begin(), cars.end(),
+                                  [](const TrafficCar& c) {
+                                      return !c.alive || c.z > kNearZ;
+                                  }),
+                   cars.end());
 
         for (Particle& p : particles) {
             if (!p.alive) continue;
@@ -536,7 +792,7 @@ int main(int argc, char* argv[]) {
         }
 
         trailTimer -= dt;
-        if (!crashed && trailTimer <= 0.0f) {
+        if (state != State::Crash && trailTimer <= 0.0f) {
             trailTimer = 0.09f;
             Trail& tl = trails[trailIdx % trails.size()];
             tl.pos = {birdX - 2.3f, birdY - 0.1f, 1.8f};
@@ -555,7 +811,29 @@ int main(int argc, char* argv[]) {
             t.pos.z += speed * dt;
         }
 
+        exhaustTimer -= dt;
+        if (state == State::Play && exhaustTimer <= 0.0f) {
+            exhaustTimer = 0.05f;
+            for (Particle& p : particles) {
+                if (p.alive) continue;
+                p.pos = {birdX, birdY - 0.2f, 1.2f};
+                p.vel = {0.0f, 0.0f, 3.0f};
+                p.life = 0.35f;
+                p.maxLife = 0.35f;
+                p.size = 0.1f;
+                p.r = 0.45f;
+                p.g = 0.65f;
+                p.b = 1.0f;
+                p.alive = true;
+                break;
+            }
+        }
+
         const float birdRoll = clampf((birdX - targetX) * 6.0f, -22.0f, 22.0f);
+        gEngineTarget = (state == State::Play) ? 0.045f + (speed - kBaseSpeed) / (kMaxSpeed - kBaseSpeed) * 0.05f : 0.0f;
+
+        const float shakeX = (shake > 0.0f) ? (rand() % 100 - 50) / 100.0f * shake : 0.0f;
+        const float shakeY = (shake > 0.0f) ? (rand() % 100 - 50) / 100.0f * shake : 0.0f;
 
         glClearColor(fogColor[0], fogColor[1], fogColor[2], 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -566,7 +844,7 @@ int main(int argc, char* argv[]) {
 
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
-        lookAt({0.0f, kCamY, kCamZ}, {birdX * 0.3f, 3.0f, -40.0f}, {0.0f, 1.0f, 0.0f});
+        lookAt({shakeX, kCamY + shakeY, kCamZ}, {birdX * 0.3f, 3.0f, -40.0f}, {0.0f, 1.0f, 0.0f});
 
         glDisable(GL_FOG);
         glDisable(GL_LIGHTING);
@@ -605,7 +883,7 @@ int main(int argc, char* argv[]) {
         end();
 
         for (Building& b : buildings) {
-            if (!crashed) b.z += speed * dt;
+            if (state != State::Crash) b.z += speed * dt;
             if (b.z - b.d * 0.5f > kNearZ) {
                 const float side = (b.x > 0.0f) ? 1.0f : -1.0f;
                 b.z = kFarZ - static_cast<float>(rand() % 60);
@@ -639,6 +917,9 @@ int main(int argc, char* argv[]) {
                 }
             }
             end();
+            if (b.h > 20.0f && std::sin(static_cast<float>(now) * 0.004f + b.seed) > 0.2f) {
+                billboard(b.x, b.h + 0.5f, b.z, 0.8f, 1.0f, 0.15f, 0.1f, 0.7f);
+            }
             glEnable(GL_LIGHTING);
         }
 
@@ -682,6 +963,25 @@ int main(int argc, char* argv[]) {
             }
         }
         glDisable(GL_LIGHTING);
+
+        for (TrafficCar& c : cars) {
+            if (!c.alive) continue;
+            if (state != State::Crash) c.z += speed * (1.0f - c.cs) * dt;
+            glEnable(GL_LIGHTING);
+            col(0.10f, 0.10f, 0.15f, 1.0f);
+            box(c.x, 0.45f, c.z, 1.5f, 0.7f, 3.2f);
+            col(0.16f, 0.16f, 0.24f, 1.0f);
+            box(c.x, 0.95f, c.z + 0.3f, 1.2f, 0.5f, 1.6f);
+            glDisable(GL_LIGHTING);
+            col(1.0f, 1.0f, 0.9f, 1.0f);
+            box(c.x - 0.5f, 0.55f, c.z - 1.62f, 0.3f, 0.16f, 0.06f);
+            box(c.x + 0.5f, 0.55f, c.z - 1.62f, 0.3f, 0.16f, 0.06f);
+            billboard(c.x - 0.5f, 0.55f, c.z - 1.8f, 0.5f, 1.0f, 1.0f, 0.85f, 0.5f);
+            billboard(c.x + 0.5f, 0.55f, c.z - 1.8f, 0.5f, 1.0f, 1.0f, 0.85f, 0.5f);
+            col(1.0f, 0.15f, 0.1f, 1.0f);
+            box(c.x - 0.5f, 0.55f, c.z + 1.62f, 0.3f, 0.14f, 0.06f);
+            box(c.x + 0.5f, 0.55f, c.z + 1.62f, 0.3f, 0.14f, 0.06f);
+        }
 
         for (const Pylon& p : pylons) {
             if (!p.alive) continue;
@@ -727,7 +1027,7 @@ int main(int argc, char* argv[]) {
         for (const Particle& p : particles) {
             if (!p.alive) continue;
             const float a = p.life / p.maxLife;
-            col(1.0f, 0.9f, 0.4f, a);
+            col(p.r, p.g, p.b, a);
             v3(p.pos.x - p.size, p.pos.y - p.size, p.pos.z);
             v3(p.pos.x + p.size, p.pos.y - p.size, p.pos.z);
             v3(p.pos.x + p.size, p.pos.y + p.size, p.pos.z);
@@ -798,12 +1098,12 @@ int main(int argc, char* argv[]) {
 
         const int meters = static_cast<int>(distance);
         hudText(std::to_string(meters) + " M", gHudW / 2, gHudH - 70, 6, 0.9f, 0.95f, 1.0f);
-        hudText("BEST " + std::to_string(static_cast<int>(best)) + " M", gHudW / 2, gHudH - 118, 3,
+        hudText("BEST " + std::to_string(static_cast<int>(best)), gHudW / 2, gHudH - 118, 3,
                 0.6f, 0.7f, 0.95f);
         col(1.0f, 0.88f, 0.35f, 1.0f);
         begin(GL_TRIANGLES);
         for (int i = 0; i < 10; ++i) {
-            const float a0 = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+            const float a0 = -1.5707964f + static_cast<float>(i) * 0.6283185f;
             const float a1 = a0 + 0.6283185f;
             const float r0 = (i % 2 == 0) ? 22.0f : 10.0f;
             const float r1 = (i % 2 == 0) ? 10.0f : 22.0f;
@@ -815,21 +1115,54 @@ int main(int argc, char* argv[]) {
         }
         end();
         hudText(std::to_string(starsCollected), gHudW - 110, gHudH - 96, 8, 1.0f, 0.9f, 0.4f);
+        if (state == State::Play && combo > 1) {
+            hudText("X" + std::to_string(combo), gHudW - 110, gHudH - 160, 5, 1.0f, 0.55f, 0.2f);
+        }
 
-        if (crashed && crashTimer <= 0.0f) {
-            col(0.0f, 0.0f, 0.1f, 0.55f);
+        if (state == State::Menu) {
+            col(0.0f, 0.0f, 0.1f, 0.35f);
             begin(GL_TRIANGLES);
             v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), 0.0f);
             v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
             v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
             v2(0.0f, static_cast<float>(gHudH));
             end();
-            hudText("GAME OVER", gHudW / 2, gHudH / 2 + 90, 10, 1.0f, 0.95f, 1.0f);
-            hudText("STARS " + std::to_string(starsCollected), gHudW / 2, gHudH / 2, 5, 1.0f,
-                    0.9f, 0.4f);
-            hudText("BEST " + std::to_string(static_cast<int>(best)) + " M", gHudW / 2,
-                    gHudH / 2 - 60, 4, 0.6f, 0.7f, 0.95f);
-            hudText("TAP TO RESTART", gHudW / 2, gHudH / 2 - 160, 4, 0.9f, 0.95f, 1.0f);
+            hudText("NIGHT FLIGHT", gHudW / 2, gHudH / 2 + 160, 11, 0.55f, 0.75f, 1.0f);
+            hudText("COLLECT STARS - AVOID PYLONS", gHudW / 2, gHudH / 2 + 60, 4, 0.8f, 0.85f, 1.0f);
+            hudText("BEST SCORE " + std::to_string(static_cast<int>(best)), gHudW / 2,
+                    gHudH / 2 - 20, 5, 1.0f, 0.88f, 0.35f);
+            const float pulse = 0.6f + 0.4f * std::sin(menuT * 4.0f);
+            hudText("TAP TO START", gHudW / 2, gHudH / 2 - 120, 6, pulse, pulse, 1.0f);
+        }
+
+        if (state == State::Crash) {
+            if (crashTimer > 0.6f) {
+                const float a = (crashTimer - 0.6f) * 1.5f;
+                col(1.0f, 0.15f, 0.1f, a);
+                begin(GL_TRIANGLES);
+                v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), 0.0f);
+                v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
+                v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
+                v2(0.0f, static_cast<float>(gHudH));
+                end();
+            }
+            if (crashTimer <= 0.0f) {
+                col(0.0f, 0.0f, 0.1f, 0.55f);
+                begin(GL_TRIANGLES);
+                v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), 0.0f);
+                v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
+                v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
+                v2(0.0f, static_cast<float>(gHudH));
+                end();
+                hudText("GAME OVER", gHudW / 2, gHudH / 2 + 120, 10, 1.0f, 0.95f, 1.0f);
+                hudText("SCORE " + std::to_string(score), gHudW / 2, gHudH / 2 + 20, 6, 1.0f,
+                        0.95f, 1.0f);
+                hudText("STARS " + std::to_string(starsCollected) + "   BEST " +
+                            std::to_string(static_cast<int>(best)),
+                        gHudW / 2, gHudH / 2 - 40, 4, 1.0f, 0.9f, 0.4f);
+                const float pulse = 0.6f + 0.4f * std::sin(static_cast<float>(now) * 0.005f);
+                hudText("TAP FOR MENU", gHudW / 2, gHudH / 2 - 160, 4, pulse, pulse, 1.0f);
+            }
         }
 
         glMatrixMode(GL_PROJECTION);
@@ -842,6 +1175,9 @@ int main(int argc, char* argv[]) {
         SDL_GL_SwapWindow(window);
     }
 
+    if (gAudioDev != 0) {
+        SDL_CloseAudioDevice(gAudioDev);
+    }
     SDL_GL_DeleteContext(gl);
     SDL_DestroyWindow(window);
     SDL_Quit();
