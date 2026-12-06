@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white">#FFFFFF</color>
+    <color name="ios_blue">#007AFF</color>
+    <color name="card_blue">#F0F6FF</color>
+    <color name="text_dark">#1C1C1E</color>
+    <color name="text_secondary">#8E8E93</color>
+    <color name="ic_launcher_background">#007AFF</color>
+</resources>

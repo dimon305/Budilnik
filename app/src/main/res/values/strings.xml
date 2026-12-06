@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Будильник</string>
+    <string name="channel_alarm">Срабатывание будильника</string>
+    <string name="action_stop">Стоп</string>
+    <string name="action_snooze">Отложить на 10 минут</string>
+</resources>
