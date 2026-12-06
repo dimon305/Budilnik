@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "vibe/**"
+    paths-ignore:
+      - "dist/**"
   workflow_dispatch:
 
 jobs:
@@ -19,11 +21,28 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
+      - name: Build release APKs
+        run: ./gradlew :app:assembleRelease :game:assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: Budilnik-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CarGame-apk
+          path: game/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Commit APKs to dist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/Budilnik-v1.1-math-challenge-release.apk
+          cp game/build/outputs/apk/release/*.apk dist/Gonki-v1.0-release.apk
+          git add dist
+          git diff --cached --quiet || git commit -m "Update APKs [skip ci]"
+          git push
