@@ -65,6 +65,49 @@ struct Particle {
     bool alive = false;
 };
 
+std::vector<float> gVerts;
+GLenum gMode = GL_TRIANGLES;
+float gCr = 1.0f;
+float gCg = 1.0f;
+float gCb = 1.0f;
+float gCa = 1.0f;
+
+void col(float r, float g, float b, float a = 1.0f) {
+    gCr = r;
+    gCg = g;
+    gCb = b;
+    gCa = a;
+}
+
+void begin(GLenum mode) {
+    gMode = mode;
+    gVerts.clear();
+}
+
+void end() {
+    if (gVerts.empty()) return;
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 7 * sizeof(float), gVerts.data());
+    glColorPointer(4, GL_FLOAT, 7 * sizeof(float), gVerts.data() + 3);
+    glDrawArrays(gMode, 0, static_cast<GLsizei>(gVerts.size() / 7));
+    gVerts.clear();
+}
+
+void v3(float x, float y, float z) {
+    gVerts.push_back(x);
+    gVerts.push_back(y);
+    gVerts.push_back(z);
+    gVerts.push_back(gCr);
+    gVerts.push_back(gCg);
+    gVerts.push_back(gCb);
+    gVerts.push_back(gCa);
+}
+
+void v2(float x, float y) {
+    v3(x, y, 0.0f);
+}
+
 float rnd01(unsigned& s) {
     s = s * 1664525u + 1013904223u;
     return static_cast<float>(s >> 8) / 16777216.0f;
@@ -101,59 +144,54 @@ void box(float cx, float cy, float cz, float sx, float sy, float sz) {
     const float hx = sx * 0.5f;
     const float hy = sy * 0.5f;
     const float hz = sz * 0.5f;
-    glBegin(GL_QUADS);
-    glVertex3f(cx - hx, cy - hy, cz + hz);
-    glVertex3f(cx + hx, cy - hy, cz + hz);
-    glVertex3f(cx + hx, cy + hy, cz + hz);
-    glVertex3f(cx - hx, cy + hy, cz + hz);
-    glVertex3f(cx - hx, cy - hy, cz - hz);
-    glVertex3f(cx - hx, cy + hy, cz - hz);
-    glVertex3f(cx + hx, cy + hy, cz - hz);
-    glVertex3f(cx + hx, cy - hy, cz - hz);
-    glVertex3f(cx - hx, cy - hy, cz + hz);
-    glVertex3f(cx - hx, cy + hy, cz + hz);
-    glVertex3f(cx - hx, cy + hy, cz - hz);
-    glVertex3f(cx - hx, cy - hy, cz - hz);
-    glVertex3f(cx + hx, cy - hy, cz + hz);
-    glVertex3f(cx + hx, cy - hy, cz - hz);
-    glVertex3f(cx + hx, cy + hy, cz - hz);
-    glVertex3f(cx + hx, cy + hy, cz + hz);
-    glVertex3f(cx - hx, cy + hy, cz + hz);
-    glVertex3f(cx + hx, cy + hy, cz + hz);
-    glVertex3f(cx + hx, cy + hy, cz - hz);
-    glVertex3f(cx - hx, cy + hy, cz - hz);
-    glVertex3f(cx - hx, cy - hy, cz + hz);
-    glVertex3f(cx - hx, cy - hy, cz - hz);
-    glVertex3f(cx + hx, cy - hy, cz - hz);
-    glVertex3f(cx + hx, cy - hy, cz + hz);
-    glEnd();
+    const float x0 = cx - hx, x1 = cx + hx;
+    const float y0 = cy - hy, y1 = cy + hy;
+    const float z0 = cz - hz, z1 = cz + hz;
+    begin(GL_TRIANGLES);
+    auto quad = [&](float ax, float ay, float az, float bx, float by, float bz, float cx2,
+                    float cy2, float cz2, float dx, float dy, float dz) {
+        v3(ax, ay, az); v3(bx, by, bz); v3(cx2, cy2, cz2);
+        v3(ax, ay, az); v3(cx2, cy2, cz2); v3(dx, dy, dz);
+    };
+    quad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+    quad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0);
+    quad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+    quad(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1);
+    quad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0);
+    quad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+    end();
 }
 
 void billboard(float cx, float cy, float cz, float size, float r, float g, float b, float a) {
     glDisable(GL_LIGHTING);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    glBegin(GL_QUADS);
-    glColor4f(r, g, b, a);
-    glVertex3f(cx - size, cy - size, cz);
-    glVertex3f(cx + size, cy - size, cz);
-    glVertex3f(cx + size, cy + size, cz);
-    glVertex3f(cx - size, cy + size, cz);
-    glEnd();
+    col(r, g, b, a);
+    begin(GL_TRIANGLES);
+    v3(cx - size, cy - size, cz);
+    v3(cx + size, cy - size, cz);
+    v3(cx + size, cy + size, cz);
+    v3(cx - size, cy - size, cz);
+    v3(cx + size, cy + size, cz);
+    v3(cx - size, cy + size, cz);
+    end();
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_LIGHTING);
 }
 
-void starPolygon(float cx, float cy, float cz, float radius, float r, float g, float b, float a) {
-    glColor4f(r, g, b, a);
-    glBegin(GL_TRIANGLE_FAN);
-    glVertex3f(cx, cy, cz);
-    for (int i = 0; i <= 10; ++i) {
-        const float ang = -1.5707963f + static_cast<float>(i) * 0.6283185f;
-        const float rad = (i % 2 == 0) ? radius : radius * 0.45f;
-        glVertex3f(cx + rad * std::cos(ang), cy + rad * std::sin(ang), cz);
+void starMesh(float cx, float cy, float cz, float radius, float r, float g, float b, float a) {
+    col(r, g, b, a);
+    begin(GL_TRIANGLES);
+    for (int i = 0; i < 10; ++i) {
+        const float a0 = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+        const float a1 = a0 + 0.6283185f;
+        const float r0 = (i % 2 == 0) ? radius : radius * 0.45f;
+        const float r1 = (i % 2 == 0) ? radius * 0.45f : radius;
+        v3(cx, cy, cz);
+        v3(cx + r0 * std::cos(a0), cy + r0 * std::sin(a0), cz);
+        v3(cx + r1 * std::cos(a1), cy + r1 * std::sin(a1), cz);
     }
-    glEnd();
+    end();
 }
 
 const std::unordered_map<char, const char*>& font3x5() {
@@ -178,19 +216,20 @@ void hudGlyph(char ch, int x, int y, int scale, float r, float g, float b) {
     auto it = font.find(ch);
     if (it == font.end()) return;
     const char* bits = it->second;
-    glColor4f(r, g, b, 1.0f);
+    col(r, g, b, 1.0f);
+    begin(GL_TRIANGLES);
     for (int row = 0; row < 5; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            if (bits[row * 3 + col] == '1') {
-                glBegin(GL_QUADS);
-                glVertex2f(static_cast<float>(x + col * scale), static_cast<float>(gHudH - y - row * scale));
-                glVertex2f(static_cast<float>(x + col * scale + scale), static_cast<float>(gHudH - y - row * scale));
-                glVertex2f(static_cast<float>(x + col * scale + scale), static_cast<float>(gHudH - y - row * scale - scale));
-                glVertex2f(static_cast<float>(x + col * scale), static_cast<float>(gHudH - y - row * scale - scale));
-                glEnd();
-            }
+        for (int c = 0; c < 3; ++c) {
+            if (bits[row * 3 + c] != '1') continue;
+            const float x0 = static_cast<float>(x + c * scale);
+            const float x1 = x0 + static_cast<float>(scale);
+            const float yTop = static_cast<float>(gHudH - y - row * scale);
+            const float yBot = yTop - static_cast<float>(scale);
+            v2(x0, yBot); v2(x1, yBot); v2(x1, yTop);
+            v2(x0, yBot); v2(x1, yTop); v2(x0, yTop);
         }
     }
+    end();
 }
 
 void hudText(const std::string& text, int centerX, int y, int scale, float r, float g, float b) {
@@ -294,7 +333,7 @@ int main(int argc, char* argv[]) {
     std::vector<Vec3> skyStars;
     skyStars.reserve(240);
     for (int i = 0; i < 240; ++i) {
-        skyStars.push_back({(rand() % 700 - 350) / 1.0f, 20.0f + rand() % 80, -240.0f});
+        skyStars.push_back({static_cast<float>(rand() % 700 - 350), 20.0f + rand() % 80, -240.0f});
     }
 
     std::vector<Building> buildings;
@@ -409,21 +448,21 @@ int main(int argc, char* argv[]) {
 
             starTimer -= dt;
             if (starTimer <= 0.0f) {
-                starTimer = 0.9f + rand() % 12 / 10.0f;
+                starTimer = 0.9f + static_cast<float>(rand() % 12) / 10.0f;
                 StarItem s;
-                s.x = (rand() % 17 - 8) / 1.0f;
-                s.y = 1.8f + rand() % 45 / 10.0f;
+                s.x = static_cast<float>(rand() % 17 - 8);
+                s.y = 1.8f + static_cast<float>(rand() % 45) / 10.0f;
                 s.z = kFarZ;
-                s.phase = rand() % 628 / 100.0f;
+                s.phase = static_cast<float>(rand() % 628) / 100.0f;
                 s.alive = true;
                 stars.push_back(s);
             }
 
             pylonTimer -= dt;
             if (pylonTimer <= 0.0f) {
-                pylonTimer = 1.6f + rand() % 16 / 10.0f;
+                pylonTimer = 1.6f + static_cast<float>(rand() % 16) / 10.0f;
                 Pylon p;
-                p.x = (rand() % 15 - 7) / 1.0f;
+                p.x = static_cast<float>(rand() % 15 - 7);
                 p.z = kFarZ;
                 p.alive = true;
                 pylons.push_back(p);
@@ -437,7 +476,7 @@ int main(int argc, char* argv[]) {
                 if (!s.alive) continue;
                 const float dx = birdX - s.x;
                 const float dy = birdY - (s.y + std::sin(s.phase) * 0.35f);
-                const float dz = 0.0f - s.z;
+                const float dz = -s.z;
                 if (dx * dx + dy * dy + dz * dz < 3.2f) {
                     starsCollected += 1;
                     s.alive = false;
@@ -449,7 +488,7 @@ int main(int argc, char* argv[]) {
                                      (rand() % 100) / 30.0f};
                             p.life = 0.7f;
                             p.maxLife = 0.7f;
-                            p.size = 0.14f + (rand() % 10) / 100.0f;
+                            p.size = 0.14f + static_cast<float>(rand() % 10) / 100.0f;
                             p.alive = true;
                             break;
                         }
@@ -530,39 +569,38 @@ int main(int argc, char* argv[]) {
         glDisable(GL_FOG);
         glDisable(GL_LIGHTING);
         glDepthMask(GL_FALSE);
-        glBegin(GL_QUADS);
-        glColor4f(0.02f, 0.03f, 0.10f, 1.0f);
-        glVertex3f(-400.0f, 95.0f, -250.0f);
-        glVertex3f(400.0f, 95.0f, -250.0f);
-        glColor4f(0.10f, 0.07f, 0.22f, 1.0f);
-        glVertex3f(400.0f, 0.0f, -250.0f);
-        glVertex3f(-400.0f, 0.0f, -250.0f);
-        glEnd();
+        col(0.02f, 0.03f, 0.10f, 1.0f);
+        begin(GL_TRIANGLES);
+        v3(-400.0f, 95.0f, -250.0f); v3(400.0f, 95.0f, -250.0f); v3(400.0f, 0.0f, -250.0f);
+        v3(-400.0f, 95.0f, -250.0f); v3(400.0f, 0.0f, -250.0f); v3(-400.0f, 0.0f, -250.0f);
+        end();
+        col(0.10f, 0.07f, 0.22f, 1.0f);
+        begin(GL_TRIANGLES);
+        v3(-400.0f, 0.0f, -250.0f); v3(400.0f, 0.0f, -250.0f); v3(400.0f, -20.0f, -250.0f);
+        v3(-400.0f, 0.0f, -250.0f); v3(400.0f, -20.0f, -250.0f); v3(-400.0f, -20.0f, -250.0f);
+        end();
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         glPointSize(2.0f);
-        glBegin(GL_POINTS);
-        glColor4f(0.85f, 0.88f, 1.0f, 0.55f + 0.35f * std::sin(static_cast<float>(now) * 0.0016f));
+        col(0.85f, 0.88f, 1.0f, 0.55f + 0.35f * std::sin(static_cast<float>(now) * 0.0016f));
+        begin(GL_POINTS);
         for (const Vec3& s : skyStars) {
-            glVertex3f(s.x, s.y, s.z);
+            v3(s.x, s.y, s.z);
         }
-        glEnd();
+        end();
 
         billboard(60.0f, 62.0f, -245.0f, 7.0f, 0.95f, 0.95f, 1.0f, 0.9f);
         billboard(60.0f, 62.0f, -245.0f, 16.0f, 0.5f, 0.55f, 0.9f, 0.25f);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDisable(GL_BLEND);
         glDepthMask(GL_TRUE);
         glEnable(GL_FOG);
 
-        glBegin(GL_QUADS);
-        glColor3f(0.015f, 0.045f, 0.07f);
-        glVertex3f(-500.0f, -0.05f, kNearZ);
-        glVertex3f(500.0f, -0.05f, kNearZ);
-        glVertex3f(500.0f, -0.05f, kFarZ - 40.0f);
-        glVertex3f(-500.0f, -0.05f, kFarZ - 40.0f);
-        glEnd();
+        col(0.015f, 0.045f, 0.07f, 1.0f);
+        begin(GL_TRIANGLES);
+        v3(-500.0f, -0.05f, kNearZ); v3(500.0f, -0.05f, kNearZ); v3(500.0f, -0.05f, kFarZ - 40.0f);
+        v3(-500.0f, -0.05f, kNearZ); v3(500.0f, -0.05f, kFarZ - 40.0f); v3(-500.0f, -0.05f, kFarZ - 40.0f);
+        end();
 
         for (Building& b : buildings) {
             if (!crashed) b.z += speed * dt;
@@ -573,85 +611,72 @@ int main(int argc, char* argv[]) {
                 b.w = 5.0f + rand() % 7;
                 b.d = 6.0f + rand() % 10;
                 b.x = side * (kRoadHalf + 8.0f + rand() % 26 + b.w * 0.5f);
-                b.shade = 0.06f + (rand() % 10) / 160.0f;
+                b.shade = 0.06f + static_cast<float>(rand() % 10) / 160.0f;
                 b.seed = static_cast<unsigned>(rand());
             }
-            glColor3f(b.shade * 0.9f, b.shade, b.shade * 1.5f);
+            col(b.shade * 0.9f, b.shade, b.shade * 1.5f, 1.0f);
             box(b.x, b.h * 0.5f, b.z, b.w, b.h, b.d);
             glDisable(GL_LIGHTING);
             const float faceX = b.x + ((b.x > 0.0f) ? -b.w * 0.5f - 0.02f : b.w * 0.5f + 0.02f);
             const int rows = static_cast<int>(b.h / 1.6f);
             const int cols = static_cast<int>(b.d / 1.5f);
+            begin(GL_TRIANGLES);
             for (int r0 = 0; r0 < rows; ++r0) {
                 for (int c0 = 0; c0 < cols; ++c0) {
                     const unsigned hsh = b.seed + static_cast<unsigned>(r0 * 31 + c0 * 17);
-                    if (hsh % 7 < 2) {
-                        const float wz = b.z - b.d * 0.5f + 0.9f + c0 * 1.5f;
-                        const float wy = 1.0f + r0 * 1.6f;
-                        glColor4f(1.0f, 0.85f, 0.45f, 0.85f);
-                        glBegin(GL_QUADS);
-                        glVertex3f(faceX, wy, wz);
-                        glVertex3f(faceX, wy, wz + 0.55f);
-                        glVertex3f(faceX, wy + 0.8f, wz + 0.55f);
-                        glVertex3f(faceX, wy + 0.8f, wz);
-                        glEnd();
-                    }
+                    if (hsh % 7 >= 2) continue;
+                    const float wz = b.z - b.d * 0.5f + 0.9f + c0 * 1.5f;
+                    const float wy = 1.0f + r0 * 1.6f;
+                    col(1.0f, 0.85f, 0.45f, 0.85f);
+                    v3(faceX, wy, wz);
+                    v3(faceX, wy, wz + 0.55f);
+                    v3(faceX, wy + 0.8f, wz + 0.55f);
+                    v3(faceX, wy, wz);
+                    v3(faceX, wy + 0.8f, wz + 0.55f);
+                    v3(faceX, wy + 0.8f, wz);
                 }
             }
+            end();
             glEnable(GL_LIGHTING);
         }
 
         glDisable(GL_LIGHTING);
-        glBegin(GL_QUADS);
-        glColor3f(0.10f, 0.11f, 0.17f);
-        glVertex3f(-kRoadHalf, 0.0f, kNearZ);
-        glVertex3f(kRoadHalf, 0.0f, kNearZ);
-        glVertex3f(kRoadHalf, 0.0f, kFarZ);
-        glVertex3f(-kRoadHalf, 0.0f, kFarZ);
-        glEnd();
+        col(0.10f, 0.11f, 0.17f, 1.0f);
+        begin(GL_TRIANGLES);
+        v3(-kRoadHalf, 0.0f, kNearZ); v3(kRoadHalf, 0.0f, kNearZ); v3(kRoadHalf, 0.0f, kFarZ);
+        v3(-kRoadHalf, 0.0f, kNearZ); v3(kRoadHalf, 0.0f, kFarZ); v3(-kRoadHalf, 0.0f, kFarZ);
+        end();
 
         const float dashOffset = std::fmod(scroll, 8.0f);
-        glColor4f(0.85f, 0.85f, 0.55f, 0.9f);
+        col(0.85f, 0.85f, 0.55f, 0.9f);
+        begin(GL_TRIANGLES);
         for (float z = kNearZ - dashOffset; z > kFarZ; z -= 8.0f) {
             if (z - 3.0f < kFarZ) break;
-            glBegin(GL_QUADS);
-            glVertex3f(-0.18f, 0.02f, z);
-            glVertex3f(0.18f, 0.02f, z);
-            glVertex3f(0.18f, 0.02f, z - 3.0f);
-            glVertex3f(-0.18f, 0.02f, z - 3.0f);
-            glEnd();
+            v3(-0.18f, 0.02f, z); v3(0.18f, 0.02f, z); v3(0.18f, 0.02f, z - 3.0f);
+            v3(-0.18f, 0.02f, z); v3(0.18f, 0.02f, z - 3.0f); v3(-0.18f, 0.02f, z - 3.0f);
         }
-        glColor4f(0.55f, 0.75f, 1.0f, 0.8f);
-        for (float z = kNearZ; z > kFarZ; z -= 400.0f) {
-            glBegin(GL_QUADS);
-            glVertex3f(-kRoadHalf + 0.3f, 0.02f, z);
-            glVertex3f(-kRoadHalf + 0.75f, 0.02f, z);
-            glVertex3f(-kRoadHalf + 0.75f, 0.02f, kFarZ);
-            glVertex3f(-kRoadHalf + 0.3f, 0.02f, kFarZ);
-            glEnd();
-            glBegin(GL_QUADS);
-            glVertex3f(kRoadHalf - 0.75f, 0.02f, z);
-            glVertex3f(kRoadHalf - 0.3f, 0.02f, z);
-            glVertex3f(kRoadHalf - 0.3f, 0.02f, kFarZ);
-            glVertex3f(kRoadHalf - 0.75f, 0.02f, kFarZ);
-            glEnd();
-        }
+        end();
+        col(0.55f, 0.75f, 1.0f, 0.8f);
+        begin(GL_TRIANGLES);
+        v3(-kRoadHalf + 0.3f, 0.02f, kNearZ); v3(-kRoadHalf + 0.75f, 0.02f, kNearZ); v3(-kRoadHalf + 0.75f, 0.02f, kFarZ);
+        v3(-kRoadHalf + 0.3f, 0.02f, kNearZ); v3(-kRoadHalf + 0.75f, 0.02f, kFarZ); v3(-kRoadHalf + 0.3f, 0.02f, kFarZ);
+        v3(kRoadHalf - 0.75f, 0.02f, kNearZ); v3(kRoadHalf - 0.3f, 0.02f, kNearZ); v3(kRoadHalf - 0.3f, 0.02f, kFarZ);
+        v3(kRoadHalf - 0.75f, 0.02f, kNearZ); v3(kRoadHalf - 0.3f, 0.02f, kFarZ); v3(kRoadHalf - 0.75f, 0.02f, kFarZ);
+        end();
 
         glEnable(GL_LIGHTING);
         for (float lx = -kRoadHalf - 1.2f; lx <= kRoadHalf + 1.2f; lx += kRoadHalf * 2.0f + 2.4f) {
-            glColor3f(0.12f, 0.13f, 0.2f);
+            col(0.12f, 0.13f, 0.2f, 1.0f);
             for (float z = kNearZ - std::fmod(scroll, 42.0f); z > kFarZ; z -= 42.0f) {
                 box(lx, 3.0f, z, 0.22f, 6.0f, 0.22f);
                 box(lx + (lx > 0.0f ? -0.8f : 0.8f), 5.95f, z, 1.8f, 0.15f, 0.15f);
                 glDisable(GL_LIGHTING);
-                glColor3f(1.0f, 0.9f, 0.6f);
+                col(1.0f, 0.9f, 0.6f, 1.0f);
                 box(lx + (lx > 0.0f ? -1.6f : 1.6f), 5.8f, z, 0.5f, 0.18f, 0.35f);
                 glEnable(GL_LIGHTING);
-                glDisable(GL_LIGHTING);
                 billboard(lx + (lx > 0.0f ? -1.6f : 1.6f), 5.8f, z,
                           1.6f + 0.2f * std::sin(static_cast<float>(now) * 0.002f + z),
                           1.0f, 0.85f, 0.5f, 0.28f);
-                glEnable(GL_LIGHTING);
             }
         }
         glDisable(GL_LIGHTING);
@@ -659,10 +684,10 @@ int main(int argc, char* argv[]) {
         for (const Pylon& p : pylons) {
             if (!p.alive) continue;
             glEnable(GL_LIGHTING);
-            glColor3f(0.25f, 0.16f, 0.12f);
+            col(0.25f, 0.16f, 0.12f, 1.0f);
             box(p.x, 1.5f, p.z, 1.1f, 3.0f, 1.1f);
             glDisable(GL_LIGHTING);
-            glColor3f(1.0f, 0.25f, 0.2f);
+            col(1.0f, 0.25f, 0.2f, 1.0f);
             box(p.x, 3.15f, p.z, 0.7f, 0.25f, 0.7f);
             billboard(p.x, 3.15f, p.z, 1.5f, 1.0f, 0.2f, 0.15f, 0.5f);
         }
@@ -675,38 +700,41 @@ int main(int argc, char* argv[]) {
             glTranslatef(s.x, y, s.z);
             glRotatef(s.phase * 40.0f, 0.0f, 1.0f, 0.0f);
             glDisable(GL_LIGHTING);
-            starPolygon(0.0f, 0.0f, 0.0f, 0.85f, 1.0f, 0.88f, 0.35f, 1.0f);
-            starPolygon(0.0f, 0.0f, -0.001f, 0.5f, 1.0f, 1.0f, 0.85f, 1.0f);
+            starMesh(0.0f, 0.0f, 0.0f, 0.85f, 1.0f, 0.88f, 0.35f, 1.0f);
+            starMesh(0.0f, 0.0f, -0.001f, 0.5f, 1.0f, 1.0f, 0.85f, 1.0f);
             glEnable(GL_LIGHTING);
             glPopMatrix();
         }
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        begin(GL_TRIANGLES);
         for (const Trail& t : trails) {
             if (!t.alive) continue;
             const float a = 0.32f * (1.0f - t.age / 0.7f);
-            glColor4f(0.4f, 0.6f, 1.0f, a);
-            glBegin(GL_QUADS);
-            glVertex3f(t.pos.x - 0.12f, t.pos.y, t.pos.z);
-            glVertex3f(t.pos.x + 0.12f, t.pos.y, t.pos.z);
-            glVertex3f(t.pos.x + 0.12f, t.pos.y, t.pos.z - 0.7f);
-            glVertex3f(t.pos.x - 0.12f, t.pos.y, t.pos.z - 0.7f);
-            glEnd();
+            col(0.4f, 0.6f, 1.0f, a);
+            v3(t.pos.x - 0.12f, t.pos.y, t.pos.z);
+            v3(t.pos.x + 0.12f, t.pos.y, t.pos.z);
+            v3(t.pos.x + 0.12f, t.pos.y, t.pos.z - 0.7f);
+            v3(t.pos.x - 0.12f, t.pos.y, t.pos.z);
+            v3(t.pos.x + 0.12f, t.pos.y, t.pos.z - 0.7f);
+            v3(t.pos.x - 0.12f, t.pos.y, t.pos.z - 0.7f);
         }
+        end();
+        begin(GL_TRIANGLES);
         for (const Particle& p : particles) {
             if (!p.alive) continue;
             const float a = p.life / p.maxLife;
-            glColor4f(1.0f, 0.9f, 0.4f, a);
-            glBegin(GL_QUADS);
-            glVertex3f(p.pos.x - p.size, p.pos.y - p.size, p.pos.z);
-            glVertex3f(p.pos.x + p.size, p.pos.y - p.size, p.pos.z);
-            glVertex3f(p.pos.x + p.size, p.pos.y + p.size, p.pos.z);
-            glVertex3f(p.pos.x - p.size, p.pos.y + p.size, p.pos.z);
-            glEnd();
+            col(1.0f, 0.9f, 0.4f, a);
+            v3(p.pos.x - p.size, p.pos.y - p.size, p.pos.z);
+            v3(p.pos.x + p.size, p.pos.y - p.size, p.pos.z);
+            v3(p.pos.x + p.size, p.pos.y + p.size, p.pos.z);
+            v3(p.pos.x - p.size, p.pos.y - p.size, p.pos.z);
+            v3(p.pos.x + p.size, p.pos.y + p.size, p.pos.z);
+            v3(p.pos.x - p.size, p.pos.y + p.size, p.pos.z);
         }
+        end();
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDisable(GL_BLEND);
         glEnable(GL_LIGHTING);
 
         glPushMatrix();
@@ -714,29 +742,23 @@ int main(int argc, char* argv[]) {
         glRotatef(birdRoll, 0.0f, 0.0f, 1.0f);
         glRotatef(std::sin(flap * 0.35f) * 3.0f, 1.0f, 0.0f, 0.0f);
 
-        glColor3f(0.30f, 0.26f, 0.62f);
+        col(0.30f, 0.26f, 0.62f, 1.0f);
         box(0.0f, 0.0f, 0.0f, 0.75f, 0.62f, 2.1f);
-        glColor3f(0.55f, 0.50f, 0.90f);
+        col(0.55f, 0.50f, 0.90f, 1.0f);
         box(0.0f, -0.18f, 0.25f, 0.5f, 0.3f, 1.3f);
-        glColor3f(0.30f, 0.26f, 0.62f);
+        col(0.30f, 0.26f, 0.62f, 1.0f);
         box(0.0f, 0.16f, -1.25f, 0.5f, 0.42f, 0.55f);
-        glColor3f(0.34f, 0.30f, 0.68f);
+        col(0.34f, 0.30f, 0.68f, 1.0f);
         box(0.0f, 0.22f, -1.85f, 0.34f, 0.3f, 0.6f);
 
-        glColor3f(1.0f, 0.62f, 0.2f);
-        glBegin(GL_TRIANGLES);
-        glVertex3f(0.0f, 0.22f, -2.1f);
-        glVertex3f(-0.16f, 0.34f, -2.15f);
-        glVertex3f(0.16f, 0.34f, -2.15f);
-        glVertex3f(0.0f, 0.22f, -2.1f);
-        glVertex3f(0.16f, 0.34f, -2.15f);
-        glVertex3f(0.0f, 0.42f, -2.12f);
-        glVertex3f(0.0f, 0.22f, -2.1f);
-        glVertex3f(0.0f, 0.42f, -2.12f);
-        glVertex3f(-0.16f, 0.34f, -2.15f);
-        glEnd();
+        col(1.0f, 0.62f, 0.2f, 1.0f);
+        begin(GL_TRIANGLES);
+        v3(0.0f, 0.22f, -2.1f); v3(-0.16f, 0.34f, -2.15f); v3(0.16f, 0.34f, -2.15f);
+        v3(0.0f, 0.22f, -2.1f); v3(0.16f, 0.34f, -2.15f); v3(0.0f, 0.42f, -2.12f);
+        v3(0.0f, 0.22f, -2.1f); v3(0.0f, 0.42f, -2.12f); v3(-0.16f, 0.34f, -2.15f);
+        end();
 
-        glColor3f(1.0f, 1.0f, 1.0f);
+        col(1.0f, 1.0f, 1.0f, 1.0f);
         box(-0.27f, 0.34f, -1.2f, 0.07f, 0.1f, 0.1f);
         box(0.27f, 0.34f, -1.2f, 0.07f, 0.1f, 0.1f);
 
@@ -744,17 +766,17 @@ int main(int argc, char* argv[]) {
         glPushMatrix();
         glTranslatef(-0.35f, 0.1f, 0.1f);
         glRotatef(wingFlap * 57.29f, 0.0f, 0.0f, 1.0f);
-        glColor3f(0.38f, 0.32f, 0.75f);
+        col(0.38f, 0.32f, 0.75f, 1.0f);
         box(-1.0f, 0.0f, 0.0f, 1.7f, 0.14f, 0.85f);
-        glColor3f(0.24f, 0.20f, 0.5f);
+        col(0.24f, 0.20f, 0.5f, 1.0f);
         box(-2.1f, -0.04f, 0.05f, 0.75f, 0.1f, 0.6f);
         glPopMatrix();
         glPushMatrix();
         glTranslatef(0.35f, 0.1f, 0.1f);
         glRotatef(-wingFlap * 57.29f, 0.0f, 0.0f, 1.0f);
-        glColor3f(0.38f, 0.32f, 0.75f);
+        col(0.38f, 0.32f, 0.75f, 1.0f);
         box(1.0f, 0.0f, 0.0f, 1.7f, 0.14f, 0.85f);
-        glColor3f(0.24f, 0.20f, 0.5f);
+        col(0.24f, 0.20f, 0.5f, 1.0f);
         box(2.1f, -0.04f, 0.05f, 0.75f, 0.1f, 0.6f);
         glPopMatrix();
         glPopMatrix();
@@ -776,26 +798,30 @@ int main(int argc, char* argv[]) {
         hudText(std::to_string(meters) + " M", gHudW / 2, gHudH - 70, 6, 0.9f, 0.95f, 1.0f);
         hudText("BEST " + std::to_string(static_cast<int>(best)) + " M", gHudW / 2, gHudH - 118, 3,
                 0.6f, 0.7f, 0.95f);
-        glColor4f(1.0f, 0.88f, 0.35f, 1.0f);
-        glBegin(GL_TRIANGLE_FAN);
-        glVertex2f(static_cast<float>(gHudW - 150), static_cast<float>(gHudH - 78));
-        for (int i = 0; i <= 10; ++i) {
-            const float ang = -1.5707963f + static_cast<float>(i) * 0.6283185f;
-            const float rad = (i % 2 == 0) ? 22.0f : 10.0f;
-            glVertex2f(static_cast<float>(gHudW - 150) + rad * std::cos(ang),
-                       static_cast<float>(gHudH - 78) + rad * std::sin(ang));
+        col(1.0f, 0.88f, 0.35f, 1.0f);
+        begin(GL_TRIANGLES);
+        for (int i = 0; i < 10; ++i) {
+            const float a0 = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+            const float a1 = a0 + 0.6283185f;
+            const float r0 = (i % 2 == 0) ? 22.0f : 10.0f;
+            const float r1 = (i % 2 == 0) ? 10.0f : 22.0f;
+            v2(static_cast<float>(gHudW - 150), static_cast<float>(gHudH - 78));
+            v2(static_cast<float>(gHudW - 150) + r0 * std::cos(a0),
+               static_cast<float>(gHudH - 78) + r0 * std::sin(a0));
+            v2(static_cast<float>(gHudW - 150) + r1 * std::cos(a1),
+               static_cast<float>(gHudH - 78) + r1 * std::sin(a1));
         }
-        glEnd();
+        end();
         hudText(std::to_string(starsCollected), gHudW - 110, gHudH - 96, 8, 1.0f, 0.9f, 0.4f);
 
         if (crashed && crashTimer <= 0.0f) {
-            glColor4f(0.0f, 0.0f, 0.1f, 0.55f);
-            glBegin(GL_QUADS);
-            glVertex2f(0.0f, 0.0f);
-            glVertex2f(static_cast<float>(gHudW), 0.0f);
-            glVertex2f(static_cast<float>(gHudW), static_cast<float>(gHudH));
-            glVertex2f(0.0f, static_cast<float>(gHudH));
-            glEnd();
+            col(0.0f, 0.0f, 0.1f, 0.55f);
+            begin(GL_TRIANGLES);
+            v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), 0.0f);
+            v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
+            v2(0.0f, 0.0f); v2(static_cast<float>(gHudW), static_cast<float>(gHudH));
+            v2(0.0f, static_cast<float>(gHudH));
+            end();
             hudText("GAME OVER", gHudW / 2, gHudH / 2 + 90, 10, 1.0f, 0.95f, 1.0f);
             hudText("STARS " + std::to_string(starsCollected), gHudW / 2, gHudH / 2, 5, 1.0f,
                     0.9f, 0.4f);
@@ -804,7 +830,6 @@ int main(int argc, char* argv[]) {
             hudText("TAP TO RESTART", gHudW / 2, gHudH / 2 - 160, 4, 0.9f, 0.95f, 1.0f);
         }
 
-        glDisable(GL_BLEND);
         glMatrixMode(GL_PROJECTION);
         glPopMatrix();
         glMatrixMode(GL_MODELVIEW);
