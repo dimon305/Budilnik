@@ -1,149 +1,194 @@
 import * as THREE from 'three';
 import { makeSmokeTexture, makeFlashTexture } from './textures.js';
 
-const BURST_COUNT = 30;
-const MAX_BURSTS = 10;
+const MAX_FLASHES = 8;
+const MAX_SMOKE_SPRITES = 24;
+const MAX_DECALS = 26;
+const MAX_SHOCKWAVES = 6;
 
 export class Effects {
-  constructor(scene) {
+  constructor(scene, particles) {
     this.scene = scene;
-    this.bursts = [];
+    this.particles = particles;
+    this.flashes = [];
     this.smokes = [];
     this.emitters = [];
     this.decals = [];
+    this.decalCursor = 0;
+    this.shockwaves = [];
 
-    this.burstGeometry = new THREE.BufferGeometry();
-    this.burstGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BURST_COUNT * 3), 3));
-    this.burstGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(BURST_COUNT * 3), 3));
-    this.burstMaterialBase = new THREE.PointsMaterial({
-      size: 0.7,
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
+    this.shockGeometry = new THREE.RingGeometry(0.85, 1.0, 32);
+    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffd9a0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(this.shockGeometry, material);
+      ring.rotation.x = -Math.PI / 2;
+      ring.visible = false;
+      scene.add(ring);
+      this.shockwaves.push({ mesh: ring, life: 0, maxLife: 1, radius: 1 });
+    }
 
-    this.smokeTexture = makeSmokeTexture();
     this.flashTexture = makeFlashTexture();
-    this.decalGeometry = new THREE.CircleGeometry(2.2, 16);
-  }
+    this.smokeTexture = makeSmokeTexture();
 
-  explosion(position, colorA = 0xffa640, colorB = 0xff5522, speed = 14) {
-    if (this.bursts.length >= MAX_BURSTS) {
-      const oldest = this.bursts.shift();
-      this.scene.remove(oldest.points);
-      oldest.points.geometry.dispose();
+    for (let i = 0; i < MAX_FLASHES; i++) {
+      const material = new THREE.SpriteMaterial({
+        map: this.flashTexture,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.visible = false;
+      scene.add(sprite);
+      this.flashes.push({ sprite, life: 0, maxLife: 1 });
     }
 
-    const geo = this.burstGeometry.clone();
-    const pos = geo.attributes.position.array;
-    const col = geo.attributes.color.array;
-    const velocities = [];
-    const ca = new THREE.Color(colorA);
-    const cb = new THREE.Color(colorB);
-
-    for (let i = 0; i < BURST_COUNT; i++) {
-      pos[i * 3] = position.x;
-      pos[i * 3 + 1] = position.y;
-      pos[i * 3 + 2] = position.z;
-
-      const dir = new THREE.Vector3(
-        Math.random() - 0.5,
-        Math.random() * 0.7,
-        Math.random() - 0.5,
-      ).normalize().multiplyScalar(speed * (0.3 + Math.random() * 0.7));
-      velocities.push(dir);
-
-      const c = ca.clone().lerp(cb, Math.random());
-      col[i * 3] = c.r;
-      col[i * 3 + 1] = c.g;
-      col[i * 3 + 2] = c.b;
+    this.decalGeometry = new THREE.CircleGeometry(2.2, 18);
+    for (let i = 0; i < MAX_DECALS; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0x14100a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const decal = new THREE.Mesh(this.decalGeometry, material);
+      decal.rotation.x = -Math.PI / 2;
+      decal.visible = false;
+      scene.add(decal);
+      this.decals.push(decal);
     }
-
-    geo.attributes.position.needsUpdate = true;
-    geo.attributes.color.needsUpdate = true;
-
-    const points = new THREE.Points(geo, this.burstMaterialBase.clone());
-    this.scene.add(points);
-    this.bursts.push({ points, velocities, life: 0.9, maxLife: 0.9 });
   }
 
-  smokePuff(position, scale = 2.2, life = 1.6, dark = 0.25) {
+  flash(position, scale = 3, life = 0.09) {
+    let slot = this.flashes.find((f) => f.life <= 0);
+    if (!slot) slot = this.flashes[0];
+    slot.sprite.position.copy(position);
+    slot.sprite.scale.setScalar(scale);
+    slot.sprite.visible = true;
+    slot.sprite.material.opacity = 0.95;
+    slot.life = life;
+    slot.maxLife = life;
+  }
+
+  scorch(position, radius = 2.2) {
+    const decal = this.decals[this.decalCursor];
+    this.decalCursor = (this.decalCursor + 1) % this.decals.length;
+    decal.position.set(position.x, 0.04 + Math.random() * 0.01, position.z);
+    decal.rotation.z = Math.random() * Math.PI;
+    decal.scale.setScalar(radius / 2.2);
+    decal.material.opacity = 0.55;
+    decal.visible = true;
+  }
+
+  smokePuff(position, scale = 2, life = 1.6, dark = 0.2) {
+    if (this.smokes.length >= MAX_SMOKE_SPRITES) {
+      const oldest = this.smokes.shift();
+      oldest.sprite.visible = false;
+    }
     const material = new THREE.SpriteMaterial({
       map: this.smokeTexture,
       color: new THREE.Color(dark, dark, dark),
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.7,
       depthWrite: false,
     });
     const sprite = new THREE.Sprite(material);
     sprite.position.copy(position);
-    sprite.position.y += 0.5;
+    sprite.position.y += 0.6;
     sprite.scale.setScalar(scale);
     this.scene.add(sprite);
-    this.smokes.push({
-      sprite,
-      life,
-      maxLife: life,
-      rise: 1.2 + Math.random() * 0.8,
-      drift: (Math.random() - 0.5) * 1.2,
-    });
+    this.smokes.push({ sprite, life, maxLife: life, rise: 1.4, drift: (Math.random() - 0.5) * 1.4 });
   }
 
-  muzzleFlash(position) {
-    const material = new THREE.SpriteMaterial({
-      map: this.flashTexture,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const sprite = new THREE.Sprite(material);
-    sprite.position.copy(position);
-    sprite.scale.setScalar(2.6);
-    this.scene.add(sprite);
-    this.smokes.push({ sprite, life: 0.08, maxLife: 0.08, rise: 0, drift: 0 });
+  explosionSmall(position) {
+    this.particles.fireball(position, 16, 7);
+    this.particles.sparks(position, 0xffcf70, 8, 12);
+    this.particles.smokeColumn(position, 3);
+    this.flash(position, 2.4, 0.08);
   }
 
-  scorch(position) {
-    const material = new THREE.MeshBasicMaterial({
-      color: 0x0a0906,
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-    });
-    const decal = new THREE.Mesh(this.decalGeometry, material);
-    decal.rotation.x = -Math.PI / 2;
-    decal.rotation.z = Math.random() * Math.PI;
-    decal.position.set(position.x, 0.03, position.z);
-    this.scene.add(decal);
-    this.decals.push({ decal, life: 24, maxLife: 24 });
+  explosionMedium(position) {
+    this.particles.fireball(position, 28, 10);
+    this.particles.sparks(position, 0xffb050, 14, 16);
+    this.particles.debris(position, 0x5a4632, 10, 9);
+    this.particles.smokeColumn(position, 5);
+    this.flash(position, 3.6, 0.1);
+  }
+
+  explosionBig(position) {
+    this.particles.fireball(position, 46, 14);
+    this.particles.sparks(position, 0xff9040, 22, 20);
+    this.particles.debris(position, 0x4a3828, 16, 12);
+    this.particles.smokeColumn(position, 8, 0.12);
+    this.flash(position, 5.5, 0.14);
+    this.scorch(position, 3.2);
   }
 
   addSmokeEmitter(position, duration) {
     this.emitters.push({ position: position.clone(), until: duration });
   }
 
-  update(dt) {
-    for (let i = this.bursts.length - 1; i >= 0; i--) {
-      const b = this.bursts[i];
-      b.life -= dt;
-      if (b.life <= 0) {
-        this.scene.remove(b.points);
-        b.points.geometry.dispose();
-        this.bursts.splice(i, 1);
+  shockwave(position, radius = 5.5, life = 0.45, color = 0xffd9a0) {
+    let slot = this.shockwaves.find((s) => s.life <= 0);
+    if (!slot) slot = this.shockwaves[0];
+    slot.mesh.position.set(position.x, 0.12, position.z);
+    slot.mesh.material.color.setHex(color);
+    slot.mesh.scale.setScalar(0.6);
+    slot.mesh.visible = true;
+    slot.mesh.material.opacity = 0.85;
+    slot.life = life;
+    slot.maxLife = life;
+    slot.radius = radius;
+  }
+
+  muzzleCloud(position) {
+    this.smokePuff(position, 1.1, 0.55, 0.05);
+    this.particles.sparks(position, 0xffe0a0, 3, 6);
+  }
+
+  exhaustPuff(position) {
+    this.smokePuff(position, 1.4, 0.7, 0.12);
+  }
+
+  explosionHuge(position) {
+    this.explosionBig(position);
+    this.shockwave(position, 9, 0.6, 0xffc080);
+    this.flash(position, 8, 0.2);
+    this.particles.fireball(new THREE.Vector3(position.x, position.y + 1, position.z), 26, 11);
+    this.scorch(position, 4.6);
+  }
+
+  updateShockwaves(dt) {
+    for (const s of this.shockwaves) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.mesh.visible = false;
         continue;
       }
-      const pos = b.points.geometry.attributes.position.array;
-      for (let j = 0; j < pos.length / 3; j++) {
-        pos[j * 3] += b.velocities[j].x * dt;
-        pos[j * 3 + 1] += b.velocities[j].y * dt;
-        pos[j * 3 + 2] += b.velocities[j].z * dt;
+      const k = 1 - s.life / s.maxLife;
+      s.mesh.scale.setScalar(0.6 + k * s.radius);
+      s.mesh.material.opacity = 0.85 * (1 - k);
+    }
+  }
+
+  update(dt) {
+    for (const f of this.flashes) {
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      if (f.life <= 0) {
+        f.sprite.visible = false;
+      } else {
+        f.sprite.material.opacity = 0.95 * (f.life / f.maxLife);
       }
-      b.points.geometry.attributes.position.needsUpdate = true;
-      const k = b.life / b.maxLife;
-      b.points.material.opacity = k;
-      b.points.material.size = 0.7 * (0.5 + k);
     }
 
     for (let i = this.smokes.length - 1; i >= 0; i--) {
@@ -158,8 +203,8 @@ export class Effects {
       const k = s.life / s.maxLife;
       s.sprite.position.y += s.rise * dt;
       s.sprite.position.x += s.drift * dt;
-      s.sprite.material.opacity = 0.75 * k;
-      s.sprite.scale.multiplyScalar(1 + dt * 0.7);
+      s.sprite.material.opacity = 0.7 * k;
+      s.sprite.scale.multiplyScalar(1 + dt * 0.6);
     }
 
     for (let i = this.emitters.length - 1; i >= 0; i--) {
@@ -169,42 +214,35 @@ export class Effects {
         this.emitters.splice(i, 1);
         continue;
       }
-      if (Math.random() < dt * 7) {
-        this.smokePuff(e.position, 1.8, 2.2, 0.12);
+      if (Math.random() < dt * 6) {
+        this.particles.smokeColumn(e.position, 1, 0.13);
+        if (Math.random() < 0.4) this.smokePuff(e.position, 1.6, 2.0, 0.1);
       }
     }
 
-    for (let i = this.decals.length - 1; i >= 0; i--) {
-      const d = this.decals[i];
-      d.life -= dt;
-      if (d.life <= 0) {
-        this.scene.remove(d.decal);
-        d.decal.material.dispose();
-        this.decals.splice(i, 1);
-        continue;
-      }
-      if (d.life < 5) {
-        d.decal.material.opacity = 0.5 * (d.life / 5);
-      }
-    }
+    this.updateShockwaves(dt);
   }
 
   clear() {
-    for (const b of this.bursts) {
-      this.scene.remove(b.points);
-      b.points.geometry.dispose();
+    for (const f of this.flashes) {
+      f.life = 0;
+      f.sprite.visible = false;
     }
     for (const s of this.smokes) {
       this.scene.remove(s.sprite);
       s.sprite.material.dispose();
     }
-    for (const d of this.decals) {
-      this.scene.remove(d.decal);
-      d.decal.material.dispose();
-    }
-    this.bursts = [];
     this.smokes = [];
     this.emitters = [];
-    this.decals = [];
+    for (const s of this.shockwaves) {
+      s.life = 0;
+      s.mesh.visible = false;
+      s.mesh.material.opacity = 0;
+    }
+    for (const d of this.decals) {
+      d.visible = false;
+      d.material.opacity = 0;
+    }
+    this.particles.clear();
   }
 }

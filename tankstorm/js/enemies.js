@@ -1,24 +1,50 @@
-import { Config, state, registerKill } from './game.js';
+import * as THREE from 'three';
+import { Config, EnemyTypes, state } from './config.js';
 import { TankCore, createTank } from './tank.js';
+import { registerKill } from './score.js';
 
 export class EnemyTank extends TankCore {
-  constructor(mesh, obstacles, wave, x, z) {
+  constructor(mesh, typeDef, obstacles, wave, x, z) {
     super(mesh, {
       x,
       z,
       heading: Math.atan2(-x, -z),
-      maxSpeed: Math.min(6.2 + wave * 0.35, 10),
-      turnRate: 1.6,
-      turretRate: 2.0,
-      radius: Config.enemyRadius,
+      maxSpeed: typeDef.speed * (1 + Math.min(wave * 0.02, 0.3)),
+      turnRate: typeDef.turnRate,
+      turretRate: typeDef.turretRate,
+      radius: typeDef.radius,
       obstacles,
+      typeId: typeDef.id,
+      scale: typeDef.scale,
     });
-    this.maxHealth = 2 + Math.floor(wave / 2);
+    this.typeDef = typeDef;
+    this.maxHealth = Math.round(typeDef.hp * (1 + Math.max(0, wave - typeDef.hp) * 0.06));
     this.health = this.maxHealth;
     this.fireCooldown = 1.2 + Math.random() * 1.6;
     this.strafeDir = Math.random() < 0.5 ? 1 : -1;
     this.strafeTimer = 2 + Math.random() * 2.5;
     this.hitFlash = 0;
+    this.mgBurstLeft = 0;
+    this.mgCooldown = 0;
+    this.elite = false;
+    this.scoreMultiplier = 1;
+  }
+
+  markElite() {
+    this.elite = true;
+    this.scoreMultiplier = 2;
+    this.health = Math.round(this.maxHealth * 1.6);
+    this.maxHealth = this.health;
+    this.maxSpeed *= 1.08;
+    this.mesh.scale.multiplyScalar(1.12);
+    this.radius *= 1.1;
+    this.mesh.traverse((node) => {
+      if (node.isMesh && node.material && node.material.emissive) {
+        node.material = node.material.clone();
+        node.material.emissive = new THREE.Color(0x6a4a08);
+        node.material.emissiveIntensity = 0.8;
+      }
+    });
   }
 
   updateAI(dt, player, fireShell) {
@@ -33,34 +59,61 @@ export class EnemyTank extends TankCore {
       this.strafeTimer = 2 + Math.random() * 2.5;
     }
 
-    if (dist > Config.enemyRange) {
+    const type = this.typeDef;
+
+    if (type.keepDistance) {
+      if (dist > type.range) {
+        this.turnHullToward(toPlayer, dt);
+        this.speed = this.maxSpeed;
+      } else if (dist < type.minRange) {
+        this.turnHullToward(toPlayer + Math.PI, dt);
+        this.speed = this.maxSpeed * 0.8;
+      } else {
+        const strafeAngle = toPlayer + (Math.PI / 2) * this.strafeDir;
+        this.turnHullToward(strafeAngle, dt);
+        this.speed = this.maxSpeed * 0.5;
+      }
+    } else if (dist > type.range) {
       this.turnHullToward(toPlayer, dt);
-      this.speed = this.maxSpeed * 0.85;
+      this.speed = this.maxSpeed * 0.9;
     } else {
       const strafeAngle = toPlayer + (Math.PI / 2) * this.strafeDir;
       this.turnHullToward(strafeAngle, dt);
       this.speed = this.maxSpeed * 0.4;
-      const lim = Config.arenaHalf - 4;
+      const lim = Config.arenaHalf - 5;
       if (Math.abs(this.pos.x) > lim || Math.abs(this.pos.z) > lim) {
         this.strafeDir *= -1;
         this.strafeTimer = 2.5;
       }
     }
 
-    const lead = Math.min(dist / Config.enemyShellSpeed, 1.2);
-    const aimX = player.pos.x + player.velocity.x * lead;
-    const aimZ = player.pos.z + player.velocity.z * lead;
+    const lead = Math.min(dist / type.shellSpeed, 1.2);
+    const aimX = player.pos.x + player.velocity.x * lead * (type.arc ? 0.4 : 1);
+    const aimZ = player.pos.z + player.velocity.z * lead * (type.arc ? 0.4 : 1);
     const aimAngle = Math.atan2(aimX - this.pos.x, aimZ - this.pos.z);
     this.aimTurretToward(aimAngle, dt);
 
     this.fireCooldown -= dt;
     if (
-      dist < Config.enemyRange + 3 &&
-      this.aimErrorTo(aimAngle) < 0.12 &&
-      this.fireCooldown <= 0
+      this.fireCooldown <= 0 &&
+      this.aimErrorTo(aimAngle) < 0.14 &&
+      (!type.keepDistance || dist > type.minRange) &&
+      dist < type.range + 6
     ) {
-      this.fireCooldown = Math.max(1.3, 2.6 - state.wave * 0.08) + Math.random() * 0.8;
-      fireShell(this);
+      this.fireCooldown = type.fireCooldown * (0.85 + Math.random() * 0.4);
+      fireShell(this, type);
+    }
+
+    if (type.boss) {
+      this.mgCooldown -= dt;
+      if (this.mgBurstLeft > 0 && this.mgCooldown <= 0) {
+        this.mgCooldown = 0.12;
+        this.mgBurstLeft -= 1;
+        fireShell(this, type, true);
+      } else if (this.mgBurstLeft <= 0 && this.mgCooldown <= 0 && dist < 20) {
+        this.mgBurstLeft = type.mgBurst;
+        this.mgCooldown = 1.2;
+      }
     }
 
     if (this.hitFlash > 0) {
@@ -75,7 +128,7 @@ export class EnemyTank extends TankCore {
 
   takeHit(damage = 1) {
     this.health -= damage;
-    this.hitFlash = 0.35;
+    this.hitFlash = 0.3;
     return this.health <= 0;
   }
 }
@@ -87,7 +140,8 @@ export class EnemyManager {
     this.list = [];
   }
 
-  spawn(wave, playerPos) {
+  spawn(typeId, wave, playerPos) {
+    const type = EnemyTypes[typeId];
     const half = Config.arenaHalf;
     let x = 0;
     let z = 0;
@@ -100,16 +154,16 @@ export class EnemyManager {
       else if (side === 2) { x = -half + 5; z = along; }
       else { x = half - 5; z = along; }
       tries += 1;
-    } while (Math.hypot(x - playerPos.x, z - playerPos.z) < 20 && tries < 30);
+    } while (Math.hypot(x - playerPos.x, z - playerPos.z) < 22 && tries < 40);
 
     const mesh = createTank({
-      base: '#6b4f43',
-      blotchA: '#4f3a30',
-      blotchB: '#7d6a54',
-      turret: '#6a5648',
+      ...type.colors,
+      barrelLength: type.id === 'heavy' ? 3.8 : type.id === 'scout' ? 2.6 : 3.1,
+      barrelRadius: type.id === 'boss' ? 0.2 : type.id === 'heavy' ? 0.17 : 0.12,
+      boss: !!type.boss,
     });
     this.scene.add(mesh);
-    const enemy = new EnemyTank(mesh, this.obstacles, wave, x, z);
+    const enemy = new EnemyTank(mesh, type, this.obstacles, wave, x, z);
     this.list.push(enemy);
     return enemy;
   }
@@ -149,12 +203,16 @@ export class EnemyManager {
       }
 
       if (e.health <= 0) {
-        registerKill(100 + state.wave * 20);
+        registerKill(e.typeDef.score * (e.scoreMultiplier || 1));
         onDeath(e);
         this.scene.remove(e.mesh);
         this.list.splice(i, 1);
       }
     }
+  }
+
+  getBoss() {
+    return this.list.find((e) => e.typeDef.boss) || null;
   }
 
   clear() {

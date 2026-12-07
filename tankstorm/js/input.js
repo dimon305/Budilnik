@@ -12,6 +12,28 @@ const sticks = {};
 const activePointers = new Map();
 const keys = new Set();
 
+const STICK_MAX_RADIUS_BASE = 46;
+const STICK_BASE_SIZE_BASE = 110;
+const STICK_KNOB_SIZE_BASE = 48;
+
+let stickScale = 1.0;
+
+function stickMaxRadius() {
+  return STICK_MAX_RADIUS_BASE * stickScale;
+}
+
+function stickBaseSize() {
+  return STICK_BASE_SIZE_BASE * stickScale;
+}
+
+function stickKnobSize() {
+  return STICK_KNOB_SIZE_BASE * stickScale;
+}
+
+export function applyStickScale(scale) {
+  stickScale = Math.max(0.7, Math.min(1.5, scale || 1));
+}
+
 function makeStickVisuals() {
   const base = document.createElement('div');
   base.className = 'stick-base';
@@ -25,20 +47,24 @@ function makeStickVisuals() {
 function showStick(visual, x, y) {
   visual.base.style.display = 'block';
   visual.knob.style.display = 'block';
-  visual.base.style.left = `${x - 55}px`;
-  visual.base.style.top = `${y - 55}px`;
-  visual.knob.style.left = `${x - 24}px`;
-  visual.knob.style.top = `${y - 24}px`;
+  visual.base.style.width = `${stickBaseSize()}px`;
+  visual.base.style.height = `${stickBaseSize()}px`;
+  visual.knob.style.width = `${stickKnobSize()}px`;
+  visual.knob.style.height = `${stickKnobSize()}px`;
+  visual.base.style.left = `${x - stickBaseSize() / 2}px`;
+  visual.base.style.top = `${y - stickBaseSize() / 2}px`;
+  visual.knob.style.left = `${x - stickKnobSize() / 2}px`;
+  visual.knob.style.top = `${y - stickKnobSize() / 2}px`;
 }
 
 function moveStick(visual, ox, oy, dx, dy) {
-  const maxR = 46;
+  const maxR = stickMaxRadius();
   const len = Math.hypot(dx, dy);
   const scale = len > maxR ? maxR / len : 1;
   const kx = dx * scale;
   const ky = dy * scale;
-  visual.knob.style.left = `${ox + kx - 24}px`;
-  visual.knob.style.top = `${oy + ky - 24}px`;
+  visual.knob.style.left = `${ox + kx - stickKnobSize() / 2}px`;
+  visual.knob.style.top = `${oy + ky - stickKnobSize() / 2}px`;
   return { x: kx / maxR, y: ky / maxR };
 }
 
@@ -47,7 +73,14 @@ function hideStick(visual) {
   visual.knob.style.display = 'none';
 }
 
+function isUiTarget(e) {
+  const target = e.target;
+  if (!target) return false;
+  return !!target.closest('button, #overlay, #minimap, #weapon-bar, #pause-btn');
+}
+
 function onPointerDown(e) {
+  if (isUiTarget(e)) return;
   if (e.pointerType === 'mouse') {
     if (e.button === 0) input.firing = true;
     return;
@@ -117,25 +150,35 @@ export function isKeyDown(code) {
   return keys.has(code);
 }
 
+export function resetInput() {
+  input.moveX = 0;
+  input.moveY = 0;
+  input.aimX = 0;
+  input.aimY = 0;
+  input.aimActive = false;
+  input.firing = false;
+  input.mouseAim = null;
+  activePointers.clear();
+  for (const role of Object.keys(sticks)) hideStick(sticks[role]);
+}
+
 export function initInput() {
   window.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
 
-  window.addEventListener('keydown', (e) => keys.add(e.code));
+  window.addEventListener('keydown', (e) => {
+    keys.add(e.code);
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) !== -1) {
+      e.preventDefault();
+    }
+  });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('blur', () => {
     keys.clear();
-    input.firing = false;
-    input.moveX = 0;
-    input.moveY = 0;
-    input.aimX = 0;
-    input.aimY = 0;
-    input.aimActive = false;
-    activePointers.clear();
-    for (const role of Object.keys(sticks)) hideStick(sticks[role]);
+    resetInput();
   });
 }

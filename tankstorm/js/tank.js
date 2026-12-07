@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Config } from './game.js';
-import { makeTrackTexture, makeCamoTexture, makeMetalTexture } from './textures.js';
+import { Config } from './config.js';
+import { makeTrackTexture, makeCamoTexture, makeMetalTexture, makeHullPlateTexture } from './textures.js';
 
 export function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -26,13 +26,16 @@ export function createTank(opts = {}) {
     opts.blotchA || '#42502f',
     opts.blotchB || '#6e7a4e',
   );
-  const turretTexture = makeMetalTexture(opts.turret || '#616f49', '#3d4434');
+  const plateTexture = makeHullPlateTexture(opts.turret || '#616f49', '#3d4434');
   const trackTexture = makeTrackTexture();
 
   const hullMat = new THREE.MeshStandardMaterial({ map: hullTexture, roughness: 0.8, metalness: 0.25 });
-  const turretMat = new THREE.MeshStandardMaterial({ map: turretTexture, roughness: 0.65, metalness: 0.4 });
+  const turretMat = new THREE.MeshStandardMaterial({ map: plateTexture, roughness: 0.6, metalness: 0.45 });
   const trackMat = new THREE.MeshStandardMaterial({ map: trackTexture, roughness: 0.95, metalness: 0.2 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x23261e, roughness: 0.9 });
+
+  const barrelLength = opts.barrelLength || 3.1;
+  const barrelRadius = opts.barrelRadius || 0.12;
 
   const trackGeometry = new THREE.BoxGeometry(0.95, 0.75, 4.6);
   const trackL = new THREE.Mesh(trackGeometry, trackMat);
@@ -76,14 +79,14 @@ export function createTank(opts = {}) {
   mantlet.position.set(0, 0.42, 1.05);
   turret.add(mantlet);
 
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.1, 10), darkMat);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(barrelRadius, barrelRadius * 1.25, barrelLength, 10), darkMat);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.42, 2.7);
+  barrel.position.set(0, 0.42, 1.2 + barrelLength / 2);
   turret.add(barrel);
 
-  const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.35, 10), darkMat);
+  const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(barrelRadius * 1.45, barrelRadius * 1.45, 0.35, 10), darkMat);
   muzzleBrake.rotation.x = Math.PI / 2;
-  muzzleBrake.position.set(0, 0.42, 4.1);
+  muzzleBrake.position.set(0, 0.42, 1.2 + barrelLength + 0.12);
   turret.add(muzzleBrake);
 
   const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 10), darkMat);
@@ -110,12 +113,33 @@ export function createTank(opts = {}) {
   headlightR.position.x = 0.9;
   group.add(headlightR);
 
+  if (opts.boss) {
+    const mgPod = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.7), darkMat);
+    mgPod.position.set(-0.6, 1.0, 0.5);
+    turret.add(mgPod);
+    const mgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), darkMat);
+    mgBarrel.rotation.x = Math.PI / 2;
+    mgBarrel.position.set(-0.6, 1.06, 1.1);
+    turret.add(mgBarrel);
+    const commandAntenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.0, 4), darkMat);
+    commandAntenna.position.set(-0.75, 1.7, -0.7);
+    commandAntenna.rotation.z = -0.15;
+    turret.add(commandAntenna);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.8), new THREE.MeshBasicMaterial({ color: 0xaa2222 }));
+    flag.position.set(-0.75, 2.6, -0.3);
+    turret.add(flag);
+  }
+
   const muzzlePoint = new THREE.Object3D();
-  muzzlePoint.position.set(0, 0.42, 4.35);
+  muzzlePoint.position.set(0, 0.42, 1.2 + barrelLength + 0.35);
   turret.add(muzzlePoint);
 
   group.userData.turret = turret;
   group.userData.muzzle = muzzlePoint;
+
+  if (opts.scale && opts.scale !== 1) {
+    group.scale.setScalar(opts.scale);
+  }
 
   return group;
 }
@@ -123,6 +147,7 @@ export function createTank(opts = {}) {
 export class TankCore {
   constructor(mesh, opts = {}) {
     this.mesh = mesh;
+    this.typeId = opts.typeId || 'medium';
     this.pos = new THREE.Vector3(opts.x || 0, 0, opts.z || 0);
     this.heading = opts.heading || 0;
     this.aimHeading = this.heading;
@@ -133,6 +158,7 @@ export class TankCore {
     this.radius = opts.radius || 1.9;
     this.obstacles = opts.obstacles || [];
     this.velocity = new THREE.Vector3();
+    this.scale = opts.scale || 1;
   }
 
   forwardVec(target) {
@@ -147,8 +173,8 @@ export class TankCore {
     this.heading = turnToward(this.heading, target, this.turnRate * rateScale * dt);
   }
 
-  aimTurretToward(target, dt) {
-    this.aimHeading = turnToward(this.aimHeading, target, this.turretRate * dt);
+  aimTurretToward(target, dt, rateScale = 1) {
+    this.aimHeading = turnToward(this.aimHeading, target, this.turretRate * rateScale * dt);
   }
 
   aimErrorTo(target) {
@@ -183,6 +209,7 @@ export class TankCore {
   }
 
   muzzleWorld(target) {
-    return this.mesh.userData.muzzle.getWorldPosition(target);
+    this.mesh.userData.muzzle.getWorldPosition(target);
+    return target;
   }
 }
