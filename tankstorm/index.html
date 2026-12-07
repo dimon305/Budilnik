@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Танковый шторм — 3D</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div class="hud-top-left">
+    <div id="hud-health"></div>
+    <div id="hud-wave">ВОЛНА 1</div>
+  </div>
+  <div class="hud-top-right">
+    <div id="hud-score">0</div>
+    <div id="hud-kills"></div>
+  </div>
+</div>
+
+<canvas id="minimap" width="150" height="150"></canvas>
+
+<div id="banner"></div>
+<div id="vignette"></div>
+
+<div id="overlay">
+  <div id="overlay-card">
+    <h1 id="overlay-title">ТАНКОВЫЙ ШТОРМ</h1>
+    <p id="overlay-sub">Пустынный сектор · удержи позицию</p>
+    <div id="overlay-stats"></div>
+    <p id="overlay-hint">
+      Левая половина экрана — джойстик хода.<br>
+      Правая — джойстик башни, танк стреляет сам.<br>
+      На ПК: WASD + мышь, ЛКМ — огонь.<br>
+      Зелёные ящики чинят танк.
+    </p>
+    <button id="overlay-btn">В БОЙ</button>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
