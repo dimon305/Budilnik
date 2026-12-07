@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Звёздный патруль — 3D</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div class="hud-left">
+    <div id="hud-score">0</div>
+    <div id="hud-combo"></div>
+  </div>
+  <div class="hud-right">
+    <div id="hud-shield"></div>
+    <div id="hud-speed"></div>
+  </div>
+</div>
+
+<div id="overlay">
+  <div id="overlay-card">
+    <h1 id="overlay-title">ЗВЁЗДНЫЙ ПАТРУЛЬ</h1>
+    <p id="overlay-sub">Астероидное поле · сектор 7</p>
+    <div id="overlay-stats"></div>
+    <p id="overlay-hint">Веди пальцем — корабль летит следом.<br>Огонь автоматический. Буст — кнопка справа снизу.</p>
+    <button id="overlay-btn">СТАРТ</button>
+  </div>
+</div>
+
+<button id="boost-btn">⚡</button>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

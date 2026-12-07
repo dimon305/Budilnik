@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1a10">
+<title>Танковый шторм — 3D</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div class="hud-top-left">
+    <div class="health-wrap">
+      <div class="health-track">
+        <div id="health-bar"></div>
+      </div>
+      <span id="health-label">Броня: 6/6</span>
+    </div>
+    <div class="wave-chip">
+      <span class="wave-chip-label">ВОЛНА</span>
+      <span id="wave-value">1</span>
+    </div>
+    <div id="combo-wrap">
+      <span id="combo-value">x2</span>
+      <div class="combo-track">
+        <div id="combo-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-top-right">
+    <div class="stat-chip">
+      <span class="stat-chip-label">ОЧКИ</span>
+      <span id="score-value">0</span>
+    </div>
+    <div class="stat-chip">
+      <span class="stat-chip-label">☠</span>
+      <span id="kills-value">0</span>
+    </div>
+  </div>
+
+  <div id="boss-bar">
+    <div class="boss-bar-label"> КОМАНДИРСКИЙ ТАНК</div>
+    <div class="boss-track">
+      <div id="boss-fill"></div>
+    </div>
+  </div>
+
+  <canvas id="minimap" width="150" height="150"></canvas>
+
+  <div id="weapon-bar">
+    <div class="weapon-slots">
+      <button id="weapon-cannon" class="weapon-btn active" data-tip="1">
+        <span class="weapon-key">1</span>ПУШКА
+      </button>
+      <button id="weapon-machinegun" class="weapon-btn" data-tip="2">
+        <span class="weapon-key">2</span>ПУЛЕМЁТ
+      </button>
+      <button id="weapon-rockets" class="weapon-btn" data-tip="3">
+        <span class="weapon-key">3</span>РАКЕТЫ
+      </button>
+    </div>
+    <div id="heat-wrap">
+      <div class="heat-track">
+        <div id="heat-fill"></div>
+      </div>
+      <span class="heat-label">НАГРЕВ</span>
+    </div>
+    <div id="rocket-ammo">Ракеты 5/5</div>
+  </div>
+
+  <button id="pause-btn">❚❚</button>
+</div>
+
+<div id="banner">
+  <div id="banner-title"></div>
+  <div id="banner-sub"></div>
+</div>
+
+<div id="toasts"></div>
+<div id="killfeed"></div>
+<div id="contracts-panel"></div>
+<div id="vignette"></div>
+
+<div id="overlay">
+  <div id="overlay-panel" data-mode="menu">
+    <h1 id="overlay-title">ТАНКОВЫЙ ШТОРМ</h1>
+    <div id="overlay-stats"></div>
+    <div id="overlay-body"></div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

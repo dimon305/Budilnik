@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "AlarmClock"
 include(":app")
+include(":game")
+include(":tank")
